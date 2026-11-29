@@ -1,18 +1,18 @@
 #include <iostream>
 #include <cmath>
+#include <memory>
+#include <limits>                                                        // CHANGED: needed for unique_ptr / make_unique
 using namespace std;
 
 const int MAX = 100;
+const double START_BALANCE = 5000.0;                                     // CHANGED: named starting balance
 
 void showMenu();
 void checkBalance(double balance);
-void showStats(double transactions[0], int count);
-bool deposit(double& balance, 
-    double* transactions[0], 
-    int&  count);
-bool withdraw(double &balance, 
-    double* transactions[0], 
-    int& count);
+bool readAmount(double &amount);                                         // CHANGED: new input helper
+void showStats(double transactions[], int count);                        // CHANGED: fixed prototype
+bool deposit(double &balance, double transactions[], int &count);        // CHANGED: fixed prototype
+bool withdraw(double &balance, double transactions[], int &count);       // CHANGED: fixed prototype
 
 void showMenu() {
     cout << "\n1. Check balance" << endl;
@@ -27,9 +27,24 @@ void checkBalance(double balance) {
     cout << "Balance: " << balance << " birr" << endl;
 }
 
+// CHANGED: one place for all amount validation (letters, extra characters)
+bool readAmount(double &amount) {
+    cin >> amount;
+
+    if (cin.fail()) {
+        cin.clear();
+        cin.ignore(numeric_limits<streamsize>::max(), '\n');;
+        cout << "Invalid amount" << endl;
+        return false;
+    }
+
+    cin.ignore(1000, '\n');   // discard anything typed after the number, like "100abc"
+    return true;
+}
+
 void showStats(double transactions[], int count) {
     if (count == 0) {
-        cout << "\nNo transaction yet" << endl;
+        cout << "\nNo transactions yet" << endl;
         return;
     }
     double totalDeposits = 0;
@@ -44,20 +59,16 @@ void showStats(double transactions[], int count) {
 
         if (transactions[i] > 0) {
             cout << i + 1 << ". Deposit    +" << amount << " birr" << endl;
-            totalDeposits = totalDeposits + amount;
+            totalDeposits += amount;
         } else {
             cout << i + 1 << ". Withdrawal -" << amount << " birr" << endl;
-            totalWithdrawals = totalWithdrawals + amount;
+            totalWithdrawals += amount;
         }
 
-        sumAmounts = sumAmounts + amount;
+        sumAmounts += amount;
 
-        if (amount > largest) {
-            largest = amount;
-        }
-        if (amount < smallest) {
-            smallest = amount;
-        }
+        if (amount > largest) largest = amount;
+        if (amount < smallest) smallest = amount;
     }
 
     double average = sumAmounts / count;
@@ -74,12 +85,7 @@ bool deposit(double &balance, double transactions[], int &count) {
     double amount;
 
     cout << "Deposit amount: ";
-    cin >> amount;
-
-    if (cin.fail()) {
-        cin.clear();
-        cin.ignore(1000, '\n');
-        cout << "Invalid amount" << endl;
+    if (!readAmount(amount)) {                                           // CHANGED: uses helper
         return false;
     }
     if (amount <= 0) {
@@ -91,8 +97,8 @@ bool deposit(double &balance, double transactions[], int &count) {
         return false;
     }
 
-    balance = balance + amount;
-    transactions[count] = amount;      
+    balance += amount;
+    transactions[count] = amount;
     count++;
 
     cout << "Successful deposit!" << endl;
@@ -104,12 +110,7 @@ bool withdraw(double &balance, double transactions[], int &count) {
     double amount;
 
     cout << "Enter amount: ";
-    cin >> amount;
-
-    if (cin.fail()) {
-        cin.clear();
-        cin.ignore(1000, '\n');
-        cout << "Invalid amount" << endl;
+    if (!readAmount(amount)) {                                           // CHANGED: uses helper
         return false;
     }
     if (amount <= 0) {
@@ -125,8 +126,8 @@ bool withdraw(double &balance, double transactions[], int &count) {
         return false;
     }
 
-    balance = balance - amount;
-    transactions[count] = -amount;     // withdrawals stored as negative
+    balance -= amount;
+    transactions[count] = -amount;
     count++;
 
     cout << "Successful withdrawal!" << endl;
@@ -135,7 +136,7 @@ bool withdraw(double &balance, double transactions[], int &count) {
 }
 
 int main() {
-    double balance = 5000;
+    unique_ptr<double> balance = make_unique<double>(START_BALANCE);     // CHANGED: smart pointer, no raw new
     int choice;
     int successfulTransactions = 0;
 
@@ -143,27 +144,29 @@ int main() {
     double transactions[MAX] = {500, 1200, 300, 750, 250};
     int count = 5;
 
-
     do {
         showMenu();
         cin >> choice;
 
+        if (cin.eof()) {                                                 // CHANGED: stop if input ends, avoids infinite loop
+            break;
+        }
         if (cin.fail()) {
             cin.clear();
-            cin.ignore(1000, '\n');
+            cin.ignore(numeric_limits<streamsize>::max(), '\n');;
             choice = 0;
         }
 
         if (choice == 1) {
-            checkBalance(balance);
+            checkBalance(*balance);                                      // CHANGED: dereference
         }
         else if (choice == 2) {
-            if (deposit(balance, transactions, count)) {
+            if (deposit(*balance, transactions, count)) {                // CHANGED: *balance passed by reference
                 successfulTransactions++;
             }
         }
         else if (choice == 3) {
-            if (withdraw(balance, transactions, count)) {
+            if (withdraw(*balance, transactions, count)) {               // CHANGED: *balance passed by reference
                 successfulTransactions++;
             }
         }
@@ -179,5 +182,5 @@ int main() {
         }
     } while (choice != 5);
 
-    return 0;
+    return 0;   // CHANGED: balance is freed automatically here, no delete needed
 }

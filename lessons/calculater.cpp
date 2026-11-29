@@ -9,7 +9,7 @@ int main() {
     cout << "Enter first number: ";
     cin >> num1;
 
-    cout << "Enter an operator (+, -, *, /): ";
+    cout << "Enter an operator
     cin >> operation;
 
     cout << "Enter second number: ";
