@@ -1,18 +1,18 @@
 #include <iostream>
 #include <cmath>
 #include <memory>
-#include <limits>                                                        // CHANGED: needed for unique_ptr / make_unique
+#include <limits>                                                        
 using namespace std;
 
 const int MAX = 100;
-const double START_BALANCE = 5000.0;                                     // CHANGED: named starting balance
+const double START_BALANCE = 5000.0;                                     
 
 void showMenu();
 void checkBalance(double balance);
-bool readAmount(double &amount);                                         // CHANGED: new input helper
-void showStats(double transactions[], int count);                        // CHANGED: fixed prototype
-bool deposit(double &balance, double transactions[], int &count);        // CHANGED: fixed prototype
-bool withdraw(double &balance, double transactions[], int &count);       // CHANGED: fixed prototype
+bool readAmount(double &amount);                                         
+void showStats(double transactions[], int count);                        
+bool deposit(double &balance, double transactions[], int &count);        
+bool withdraw(double &balance, double transactions[], int &count);          
 
 void showMenu() {
     cout << "\n1. Check balance" << endl;
@@ -27,7 +27,7 @@ void checkBalance(double balance) {
     cout << "Balance: " << balance << " birr" << endl;
 }
 
-// CHANGED: one place for all amount validation (letters, extra characters)
+
 bool readAmount(double &amount) {
     cin >> amount;
 
@@ -38,7 +38,7 @@ bool readAmount(double &amount) {
         return false;
     }
 
-    cin.ignore(1000, '\n');   // discard anything typed after the number, like "100abc"
+    cin.ignore(numeric_limits<streamsize>::max(), '\n');   
     return true;
 }
 
@@ -85,7 +85,7 @@ bool deposit(double &balance, double transactions[], int &count) {
     double amount;
 
     cout << "Deposit amount: ";
-    if (!readAmount(amount)) {                                           // CHANGED: uses helper
+    if (!readAmount(amount)) {                                           
         return false;
     }
     if (amount <= 0) {
@@ -110,7 +110,7 @@ bool withdraw(double &balance, double transactions[], int &count) {
     double amount;
 
     cout << "Enter amount: ";
-    if (!readAmount(amount)) {                                           // CHANGED: uses helper
+    if (!readAmount(amount)) {                                           
         return false;
     }
     if (amount <= 0) {
@@ -136,7 +136,7 @@ bool withdraw(double &balance, double transactions[], int &count) {
 }
 
 int main() {
-    unique_ptr<double> balance = make_unique<double>(START_BALANCE);     // CHANGED: smart pointer, no raw new
+    unique_ptr<double> balance = make_unique<double>(START_BALANCE);     
     int choice;
     int successfulTransactions = 0;
 
@@ -148,7 +148,7 @@ int main() {
         showMenu();
         cin >> choice;
 
-        if (cin.eof()) {                                                 // CHANGED: stop if input ends, avoids infinite loop
+        if (cin.eof()) {                                                 
             break;
         }
         if (cin.fail()) {
@@ -158,16 +158,15 @@ int main() {
         }
 
         if (choice == 1) {
-            checkBalance(*balance);                                      // CHANGED: dereference
+            checkBalance(*balance);                                      
         }
         else if (choice == 2) {
-            if (deposit(*balance, transactions, count)) {                // CHANGED: *balance passed by reference
+            if (deposit(*balance, transactions, count)) {               
                 successfulTransactions++;
             }
         }
         else if (choice == 3) {
-            if (withdraw(*balance, transactions, count)) {               // CHANGED: *balance passed by reference
-                successfulTransactions++;
+            if (withdraw(*balance, transactions, count)) {               
             }
         }
         else if (choice == 4) {
@@ -182,5 +181,5 @@ int main() {
         }
     } while (choice != 5);
 
-    return 0;   // CHANGED: balance is freed automatically here, no delete needed
+    return 0;   
 }
