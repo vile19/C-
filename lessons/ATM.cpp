@@ -1,45 +1,156 @@
 #include <algorithm>
-#include <cmath>
+#include <cassert>
+#include <charconv>
 #include <cstddef>
-#include <iomanip>
+#include <cstdint>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <optional>
-#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
+
+inline std::string trim(const std::string& text) {
+    const char* whitespace = " \t\r\n";
+    const auto first = text.find_first_not_of(whitespace);
+    if (first == std::string::npos) return "";
+    const auto last = text.find_last_not_of(whitespace);
+    return text.substr(first, last - first + 1);
+}
+
+class Money {
+public:
+    static constexpr std::int64_t kSantimPerBirr = 100;
+    static constexpr std::int64_t kMaxBirr = 1'000'000'000'000;   // one trillion birr
+    static constexpr std::int64_t kMaxSantim = kMaxBirr * kSantimPerBirr;
+
+    constexpr Money() = default;
+
+    static constexpr Money fromSantim(std::int64_t santim) { return Money(santim); }
+    static constexpr Money fromBirr(std::int64_t birr) { return Money(birr * kSantimPerBirr); }
+
+
+    static constexpr Money limit() { return Money(kMaxSantim); }
+
+
+    static std::optional<Money> parse(const std::string& raw);
+
+    constexpr std::int64_t santim() const { return santim_; }
+    constexpr bool isPositive() const { return santim_ > 0; }
+
+    constexpr Money operator+(Money other) const { return Money(santim_ + other.santim_); }
+    constexpr Money operator-(Money other) const { return Money(santim_ - other.santim_); }
+    constexpr Money& operator+=(Money other) { santim_ += other.santim_; return *this; }
+    constexpr Money& operator-=(Money other) { santim_ -= other.santim_; return *this; }
+
+    constexpr bool operator==(Money o) const { return santim_ == o.santim_; }
+    constexpr bool operator!=(Money o) const { return santim_ != o.santim_; }
+    constexpr bool operator<(Money o) const { return santim_ < o.santim_; }
+    constexpr bool operator>(Money o) const { return santim_ > o.santim_; }
+    constexpr bool operator<=(Money o) const { return santim_ <= o.santim_; }
+    constexpr bool operator>=(Money o) const { return santim_ >= o.santim_; }
+
+
+    Money averagedOver(std::size_t count) const {
+        assert(count > 0 && santim_ >= 0);
+        const auto n = static_cast<std::int64_t>(count);
+        return Money((santim_ + n / 2) / n);
+    }
+
+    std::string toString() const {
+        const bool negative = santim_ < 0;
+        const std::int64_t magnitude = negative ? -santim_ : santim_;
+        const std::int64_t whole = magnitude / kSantimPerBirr;
+        const std::int64_t fraction = magnitude % kSantimPerBirr;
+
+        std::string text = negative ? "-" : "";
+        text += std::to_string(whole);
+        text += '.';
+        if (fraction < 10) text += '0';
+        text += std::to_string(fraction);
+        return text;
+    }
+
+private:
+    constexpr explicit Money(std::int64_t santim) : santim_(santim) {}
+
+    static constexpr bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+    std::int64_t santim_ = 0;
+};
+
+inline std::optional<Money> Money::parse(const std::string& raw) {
+    const std::string text = trim(raw);
+    std::size_t i = 0;
+
+
+    std::int64_t whole = 0;
+    while (i < text.size() && isDigit(text[i])) {
+        whole = whole * 10 + (text[i] - '0');
+        if (whole > kMaxBirr) return std::nullopt;
+        ++i;
+    }
+    if (i == 0) return std::nullopt;
+
+
+    std::int64_t fraction = 0;
+    if (i < text.size() && text[i] == '.') {
+        ++i;
+        const std::size_t start = i;
+        while (i < text.size() && isDigit(text[i])) {
+            fraction = fraction * 10 + (text[i] - '0');
+            ++i;
+            if (i - start > 2) return std::nullopt;
+        }
+        const std::size_t digits = i - start;
+        if (digits == 0) return std::nullopt;
+        if (digits == 1) fraction *= 10;
+    }
+
+    if (i != text.size()) return std::nullopt; 
+
+    const std::int64_t total = whole * kSantimPerBirr + fraction;
+    if (total > kMaxSantim) return std::nullopt;
+    return Money(total);
+}
 enum class TxResult {
     Ok,
     InvalidAmount,
     InsufficientBalance,
     HistoryFull,
+    LimitExceeded,
     SameAccount
 };
 
-const char* describe(TxResult result) {
+inline const char* describe(TxResult result) {
     switch (result) {
         case TxResult::Ok:                  return "Success";
         case TxResult::InvalidAmount:       return "Invalid amount";
         case TxResult::InsufficientBalance: return "Insufficient balance";
         case TxResult::HistoryFull:         return "Transaction list is full";
+        case TxResult::LimitExceeded:       return "Balance limit exceeded";
         case TxResult::SameAccount:         return "Cannot transfer to the same account";
     }
     return "Unknown error";
 }
 
+// ---------------------------------------------------------------------------
+// Transaction: one immutable record. The amount is always positive; the type
+// says which way the money moved.
+// ---------------------------------------------------------------------------
 class Transaction {
 public:
     enum class Type { Deposit, Withdrawal, TransferIn, TransferOut };
 
-    Transaction(Type type, double amount) : type_(type), amount_(amount) {}
+    Transaction(Type type, Money amount) : type_(type), amount_(amount) {}
 
     Type type() const { return type_; }
-    double amount() const { return amount_; }
+    Money amount() const { return amount_; }
 
     // Money coming into the account (deposit or incoming transfer).
-    bool isCredit() const {
+    bool isMoneyIn() const {
         return type_ == Type::Deposit || type_ == Type::TransferIn;
     }
 
@@ -55,51 +166,69 @@ public:
 
 private:
     Type type_;
-    double amount_;
+    Money amount_;
 };
 
+// ---------------------------------------------------------------------------
+// Statistics. Three different averages exist, and each is named for what it
+// covers:
+//   averageIn()   - mean of the money-in transactions only
+//   averageOut()  - mean of the money-out transactions only
+//   averageAll()  - mean of every transaction's amount, in and out combined
+// "In" means deposits + incoming transfers; "out" means withdrawals +
+// outgoing transfers. Averages are rounded half up to the nearest santim.
+// ---------------------------------------------------------------------------
 struct Statistics {
-    double totalDeposits = 0;
-    double totalWithdrawals = 0;
-    double largest = 0;
-    double smallest = 0;
-    double average = 0;
+    std::size_t countIn = 0;
+    std::size_t countOut = 0;
+    Money totalIn;
+    Money totalOut;
+    Money largest;     // largest single transaction, either direction
+    Money smallest;    // smallest single transaction, either direction
 
-    double net() const { return totalDeposits - totalWithdrawals; }
+    std::size_t count() const { return countIn + countOut; }
+    Money net() const { return totalIn - totalOut; }
+
+    Money averageAll() const { return (totalIn + totalOut).averagedOver(count()); }
+
+    std::optional<Money> averageIn() const {
+        if (countIn == 0) return std::nullopt;
+        return totalIn.averagedOver(countIn);
+    }
+    std::optional<Money> averageOut() const {
+        if (countOut == 0) return std::nullopt;
+        return totalOut.averagedOver(countOut);
+    }
 };
 
 class TransactionHistory {
 public:
-    explicit TransactionHistory(std::size_t capacity = 100) : capacity_(capacity) {
-        entries_.reserve(capacity_);
+    explicit TransactionHistory(std::size_t capacity) : capacity_(capacity) {
+        entries_.reserve(capacity_);       // all memory is claimed up front
     }
 
     bool isFull() const { return entries_.size() >= capacity_; }
-
-    bool record(const Transaction& transaction) {
-        if (isFull()) return false;
-        entries_.push_back(transaction);
-        return true;
-    }
-
+    std::size_t size() const { return entries_.size(); }
     const std::vector<Transaction>& entries() const { return entries_; }
+
+    void record(const Transaction& transaction) noexcept {
+        assert(!isFull());
+        entries_.push_back(transaction);
+    }
 
     std::optional<Statistics> statistics() const {
         if (entries_.empty()) return std::nullopt;
 
         Statistics stats;
         stats.largest = stats.smallest = entries_.front().amount();
-        double sum = 0;
 
         for (const Transaction& t : entries_) {
-            const double amount = t.amount();
-            (t.isCredit() ? stats.totalDeposits : stats.totalWithdrawals) += amount;
-            sum += amount;
+            const Money amount = t.amount();
+            if (t.isMoneyIn()) { stats.totalIn += amount;  ++stats.countIn;  }
+            else               { stats.totalOut += amount; ++stats.countOut; }
             stats.largest = std::max(stats.largest, amount);
             stats.smallest = std::min(stats.smallest, amount);
         }
-
-        stats.average = sum / static_cast<double>(entries_.size());
         return stats;
     }
 
@@ -108,12 +237,14 @@ private:
     std::vector<Transaction> entries_;
 };
 
+constexpr std::size_t kDefaultHistoryCapacity = 100;
+
 class BankAccount {
 public:
-    BankAccount(std::string ownerName, double startBalance,
-                std::size_t historyCapacity = 100)
+    BankAccount(std::string ownerName, Money openingBalance,
+                std::size_t historyCapacity = kDefaultHistoryCapacity)
         : owner_(std::move(ownerName)),
-          balance_(startBalance < 0 ? 0 : startBalance),
+          balance_(validatedOpeningBalance(openingBalance)),
           history_(historyCapacity) {}
 
     virtual ~BankAccount() = default;
@@ -122,87 +253,110 @@ public:
     BankAccount& operator=(const BankAccount&) = delete;
 
     const std::string& owner() const { return owner_; }
-    double balance() const { return balance_; }
+    Money balance() const { return balance_; }
     const TransactionHistory& history() const { return history_; }
 
+    // The only things subclasses must define.
     virtual std::string typeName() const = 0;
-    virtual double availableToWithdraw() const = 0;
+    virtual Money availableToWithdraw() const = 0;
 
-    [[nodiscard]] TxResult deposit(double amount) {
-        if (!isValidAmount(amount)) return TxResult::InvalidAmount;
-        if (history_.isFull())      return TxResult::HistoryFull;
-
-        balance_ += amount;
-        history_.record({Transaction::Type::Deposit, amount});
+    [[nodiscard]] TxResult deposit(Money amount) {
+        if (TxResult r = checkCredit(amount); r != TxResult::Ok) return r;
+        applyCredit(amount, Transaction::Type::Deposit);
         return TxResult::Ok;
     }
 
-    [[nodiscard]] TxResult withdraw(double amount) {
-        if (!isValidAmount(amount))            return TxResult::InvalidAmount;
-        if (amount > availableToWithdraw())    return TxResult::InsufficientBalance;
-        if (history_.isFull())                 return TxResult::HistoryFull;
-
-        balance_ -= amount;
-        history_.record({Transaction::Type::Withdrawal, amount});
+    [[nodiscard]] TxResult withdraw(Money amount) {
+        if (TxResult r = checkDebit(amount); r != TxResult::Ok) return r;
+        applyDebit(amount, Transaction::Type::Withdrawal);
         return TxResult::Ok;
     }
 
-    [[nodiscard]] TxResult transferTo(BankAccount& other, double amount) {
-        if (&other == this)                    return TxResult::SameAccount;
-        if (!isValidAmount(amount))            return TxResult::InvalidAmount;
-        if (amount > availableToWithdraw())    return TxResult::InsufficientBalance;
-        if (history_.isFull() || other.history_.isFull())
-                                               return TxResult::HistoryFull;
+    [[nodiscard]] TxResult transferTo(BankAccount& other, Money amount) {
+        if (&other == this) return TxResult::SameAccount;
 
-        balance_ -= amount;
-        other.balance_ += amount;
-        history_.record({Transaction::Type::TransferOut, amount});
-        other.history_.record({Transaction::Type::TransferIn, amount});
+        if (TxResult r = checkDebit(amount);        r != TxResult::Ok) return r;
+        if (TxResult r = other.checkCredit(amount); r != TxResult::Ok) return r;
+
+        applyDebit(amount, Transaction::Type::TransferOut);
+        other.applyCredit(amount, Transaction::Type::TransferIn);
         return TxResult::Ok;
     }
 
 private:
-    static bool isValidAmount(double amount) {
-        return std::isfinite(amount) && amount > 0;
+
+    static bool isValidAmount(Money amount) {
+        return amount.isPositive() && amount <= Money::limit();
+    }
+
+    TxResult checkCredit(Money amount) const {
+        if (!isValidAmount(amount))                  return TxResult::InvalidAmount;
+        if (history_.isFull())                       return TxResult::HistoryFull;
+        if (amount > Money::limit() - balance_)      return TxResult::LimitExceeded;
+        return TxResult::Ok;
+    }
+
+    TxResult checkDebit(Money amount) const {
+        if (!isValidAmount(amount))                  return TxResult::InvalidAmount;
+        if (amount > availableToWithdraw())          return TxResult::InsufficientBalance;
+        if (history_.isFull())                       return TxResult::HistoryFull;
+        return TxResult::Ok;
+    }
+
+    void applyCredit(Money amount, Transaction::Type type) noexcept {
+        balance_ += amount;
+        history_.record({type, amount});
+    }
+
+    void applyDebit(Money amount, Transaction::Type type) noexcept {
+        balance_ -= amount;
+        history_.record({type, amount});
+    }
+
+    static Money validatedOpeningBalance(Money opening) {
+        if (opening > Money::limit())
+            throw std::invalid_argument("Opening balance exceeds the balance limit");
+        return std::max(opening, Money());      
     }
 
     std::string owner_;
-    double balance_;
-    TransactionHistory history_;   // composition
+    Money balance_;
+    TransactionHistory history_;  
 };
 
 class CheckingAccount : public BankAccount {
 public:
-    CheckingAccount(std::string owner, double startBalance, double overdraftLimit = 0)
-        : BankAccount(std::move(owner), startBalance),
-          overdraftLimit_(std::max(0.0, overdraftLimit)) {}
+    CheckingAccount(std::string owner, Money openingBalance, Money overdraftLimit = Money(),
+                    std::size_t historyCapacity = kDefaultHistoryCapacity)
+        : BankAccount(std::move(owner), openingBalance, historyCapacity),
+          overdraftLimit_(std::max(overdraftLimit, Money())) {}
 
     std::string typeName() const override { return "Checking"; }
 
-    double availableToWithdraw() const override {
-        return balance() + overdraftLimit_;
+    Money availableToWithdraw() const override {
+        return std::max(Money(), balance() + overdraftLimit_);
     }
 
 private:
-    double overdraftLimit_;
+    Money overdraftLimit_;
 };
 
 class SavingsAccount : public BankAccount {
 public:
-    SavingsAccount(std::string owner, double startBalance, double minimumBalance)
-        : BankAccount(std::move(owner), startBalance),
-          minimumBalance_(std::max(0.0, minimumBalance)) {}
+    SavingsAccount(std::string owner, Money openingBalance, Money minimumBalance,
+                   std::size_t historyCapacity = kDefaultHistoryCapacity)
+        : BankAccount(std::move(owner), openingBalance, historyCapacity),
+          minimumBalance_(std::max(minimumBalance, Money())) {}
 
     std::string typeName() const override { return "Savings"; }
 
-    double availableToWithdraw() const override {
-        return std::max(0.0, balance() - minimumBalance_);
+    Money availableToWithdraw() const override {
+        return std::max(Money(), balance() - minimumBalance_);
     }
 
 private:
-    double minimumBalance_;
+    Money minimumBalance_;
 };
-
 
 class Bank {
 public:
@@ -214,15 +368,15 @@ public:
     const BankAccount& account(std::size_t index) const { return *accounts_.at(index); }
     int successfulTransactions() const { return successfulTransactions_; }
 
-    TxResult deposit(std::size_t index, double amount) {
+    TxResult deposit(std::size_t index, Money amount) {
         return track(accounts_.at(index)->deposit(amount));
     }
 
-    TxResult withdraw(std::size_t index, double amount) {
+    TxResult withdraw(std::size_t index, Money amount) {
         return track(accounts_.at(index)->withdraw(amount));
     }
 
-    TxResult transfer(std::size_t from, std::size_t to, double amount) {
+    TxResult transfer(std::size_t from, std::size_t to, Money amount) {
         return track(accounts_.at(from)->transferTo(*accounts_.at(to), amount));
     }
 
@@ -244,43 +398,51 @@ public:
         int choice = 0;
         do {
             showMenu();
-            choice = readValue<int>().value_or(0);
+            const std::optional<int> input = readInt();
             if (inputClosed_) break;
+            choice = input.value_or(0);
             dispatch(choice);
-        } while (choice != 6 && !inputClosed_);
+        } while (choice != 6);
     }
 
 private:
-    static std::string birr(double value) {
-        std::ostringstream out;
-        out << std::fixed << std::setprecision(2) << value << " birr";
-        return out.str();
-    }
+
+    static std::string birr(Money value) { return value.toString() + " birr"; }
 
     static std::string tag(const BankAccount& acc) {
         return acc.owner() + " [" + acc.typeName() + "]";
     }
 
-    template <typename T>
-    std::optional<T> readValue() {
-        T value{};
-        if (std::cin >> value) {
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            return value;
-        }
-        if (std::cin.eof()) {
+
+    std::optional<std::string> readLine() {
+        std::string line;
+        if (!std::getline(std::cin, line)) {
             inputClosed_ = true;
             return std::nullopt;
         }
-        std::cin.clear();
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        return std::nullopt;
+        return line;
     }
 
-    std::optional<double> promptAmount(const std::string& prompt) {
+    std::optional<int> readInt() {
+        const auto line = readLine();
+        if (!line) return std::nullopt;
+
+        const std::string text = trim(*line);
+        const char* begin = text.data();
+        const char* end = begin + text.size();
+        int value = 0;
+        const auto [ptr, ec] = std::from_chars(begin, end, value);
+        if (text.empty() || ec != std::errc() || ptr != end) return std::nullopt;
+        return value;
+    }
+
+    std::optional<Money> promptAmount(const std::string& prompt) {
         std::cout << prompt;
-        auto amount = readValue<double>();
-        if (!amount && !inputClosed_) std::cout << "Invalid amount\n";
+        const auto line = readLine();
+        if (!line) return std::nullopt;
+
+        const auto amount = Money::parse(*line);
+        if (!amount) std::cout << "Invalid amount\n";
         return amount;
     }
 
@@ -293,7 +455,7 @@ private:
         }
         std::cout << "Enter account number: ";
 
-        auto number = readValue<int>();
+        const auto number = readInt();
         if (!number || *number < 1 ||
             *number > static_cast<int>(bank_.accountCount())) {
             if (!inputClosed_) std::cout << "Invalid account\n";
@@ -319,13 +481,13 @@ private:
                 singleAccountOperation(
                     "Deposit into which account?", "Deposit amount: ",
                     "Successful deposit!",
-                    [this](std::size_t i, double a) { return bank_.deposit(i, a); });
+                    [this](std::size_t i, Money a) { return bank_.deposit(i, a); });
                 break;
             case 3:
                 singleAccountOperation(
                     "Withdraw from which account?", "Withdrawal amount: ",
                     "Successful withdrawal!",
-                    [this](std::size_t i, double a) { return bank_.withdraw(i, a); });
+                    [this](std::size_t i, Money a) { return bank_.withdraw(i, a); });
                 break;
             case 4: handleTransfer(); break;
             case 5: handleHistory(); break;
@@ -337,6 +499,7 @@ private:
             default: std::cout << "Invalid choice\n";
         }
     }
+
 
     void showBalances() const {
         std::cout << "\n";
@@ -359,9 +522,9 @@ private:
                                 const std::string& amountPrompt,
                                 const std::string& successMessage,
                                 Operation operation) {
-        auto index = chooseAccount(accountPrompt);
+        const auto index = chooseAccount(accountPrompt);
         if (!index) return;
-        auto amount = promptAmount(amountPrompt);
+        const auto amount = promptAmount(amountPrompt);
         if (!amount) return;
 
         const TxResult result = operation(*index, *amount);
@@ -374,11 +537,11 @@ private:
     }
 
     void handleTransfer() {
-        auto from = chooseAccount("Transfer FROM which account?");
+        const auto from = chooseAccount("Transfer FROM which account?");
         if (!from) return;
-        auto to = chooseAccount("Transfer TO which account?");
+        const auto to = chooseAccount("Transfer TO which account?");
         if (!to) return;
-        auto amount = promptAmount("Transfer amount: ");
+        const auto amount = promptAmount("Transfer amount: ");
         if (!amount) return;
 
         const TxResult result = bank_.transfer(*from, *to, *amount);
@@ -393,8 +556,16 @@ private:
         }
     }
 
+    static std::string describeFlow(std::size_t count, Money total,
+                                    const std::optional<Money>& average) {
+        std::string text = std::to_string(count) +
+                           (count == 1 ? " transaction" : " transactions");
+        if (average) text += ", total " + birr(total) + ", average " + birr(*average);
+        return text;
+    }
+
     void handleHistory() {
-        auto index = chooseAccount("Show history for which account?");
+        const auto index = chooseAccount("Show history for which account?");
         if (!index) return;
 
         const BankAccount& acc = bank_.account(*index);
@@ -410,27 +581,34 @@ private:
             std::string label = t.label();
             label.resize(13, ' ');
             std::cout << number++ << ". " << label
-                      << (t.isCredit() ? '+' : '-') << birr(t.amount()) << "\n";
+                      << (t.isMoneyIn() ? '+' : '-') << birr(t.amount()) << "\n";
         }
 
-        std::cout << "\nTotal deposits: "       << birr(stats->totalDeposits)
-                  << "\nTotal withdrawals: "    << birr(stats->totalWithdrawals)
-                  << "\nNet total: "            << birr(stats->net())
-                  << "\nLargest transaction: "  << birr(stats->largest)
-                  << "\nSmallest transaction: " << birr(stats->smallest)
-                  << "\nAverage transaction: "  << birr(stats->average) << "\n";
+        std::cout << "\nMoney in  (deposits + transfers in):      "
+                  << describeFlow(stats->countIn, stats->totalIn, stats->averageIn())
+                  << "\nMoney out (withdrawals + transfers out):  "
+                  << describeFlow(stats->countOut, stats->totalOut, stats->averageOut())
+                  << "\nNet total (in - out): "              << birr(stats->net())
+                  << "\nLargest single transaction: "        << birr(stats->largest)
+                  << "\nSmallest single transaction: "       << birr(stats->smallest)
+                  << "\nAverage over all " << stats->count()
+                  << " transactions (in and out combined): " << birr(stats->averageAll())
+                  << "\n";
     }
 
-    Bank bank_;                 
+    Bank bank_;
     bool inputClosed_ = false;
 };
 
 int main() {
     Bank bank;
-    bank.addAccount(std::make_unique<CheckingAccount>("zerubabel", 5000, 1000)); 
-    bank.addAccount(std::make_unique<SavingsAccount>("liya", 3000, 500));         
+    bank.addAccount(std::make_unique<CheckingAccount>(
+        "zerubabel", Money::fromBirr(5000), Money::fromBirr(1000)));
+    bank.addAccount(std::make_unique<SavingsAccount>(
+        "liya", Money::fromBirr(3000), Money::fromBirr(500)));
 
     ConsoleUI ui(std::move(bank));
     ui.run();
+    
     return 0;
 }
