@@ -49,7 +49,7 @@ public:
         cout << "Interest rate: " << interestRate << "%" << endl;
     }
 };
-
+        virtual void showAccountType() const = 0;
 class CurrentAccount : public BankAccount {
 
 private:
