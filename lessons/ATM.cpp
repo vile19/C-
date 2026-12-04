@@ -1,10 +1,11 @@
 #include <iostream>
 #include <cmath>
 #include <string>
+#include <vector>
 #include <limits>
 using namespace std;
 
-const int MAX = 100;   
+const int MAX = 100;
 
 class BankAccount {
 private:                                  
@@ -14,13 +15,14 @@ private:
     int count;
 
 public:
-
+    
     BankAccount(const string &ownerName, double startBalance)
         : owner(ownerName),
           balance(startBalance < 0 ? 0 : startBalance),
           transactions{},
           count(0) {}
 
+    // Getters
     string getOwner() const { return owner; }
     double getBalance() const { return balance; }
     int getTransactionCount() const { return count; }
@@ -61,6 +63,7 @@ public:
         return true;
     }
 
+    
     bool transferTo(BankAccount &other, double amount) {
         if (&other == this) {
             cout << "Cannot transfer to the same account" << endl;
@@ -127,10 +130,10 @@ public:
 };
 
 void showMenu() {
-    cout << "\n1. Check balance" << endl;
+    cout << "\n1. Check balances" << endl;
     cout << "2. Deposit" << endl;
     cout << "3. Withdrawal" << endl;
-    cout << "4. Transfer to the other account" << endl;
+    cout << "4. Transfer between accounts" << endl;
     cout << "5. View transactions and statistics" << endl;
     cout << "6. Exit" << endl;
     cout << "Enter choice: ";
@@ -150,10 +153,12 @@ bool readAmount(double &amount) {
     return true;
 }
 
-BankAccount* chooseAccount(BankAccount &a, BankAccount &b) {
-    cout << "Which account?" << endl;
-    cout << "1. " << a.getOwner() << endl;
-    cout << "2. " << b.getOwner() << endl;
+int chooseAccount(const vector<BankAccount> &accounts, const string &prompt) {
+    cout << "\n" << prompt << endl;
+    for (size_t i = 0; i < accounts.size(); i++) {
+        cout << i + 1 << ". " << accounts[i].getOwner()
+             << " (" << accounts[i].getBalance() << " birr)" << endl;
+    }
     cout << "Enter account number: ";
 
     int number;
@@ -163,21 +168,23 @@ BankAccount* chooseAccount(BankAccount &a, BankAccount &b) {
         cin.clear();
         cin.ignore(numeric_limits<streamsize>::max(), '\n');
         cout << "Invalid account" << endl;
-        return nullptr;
+        return -1;
     }
     cin.ignore(numeric_limits<streamsize>::max(), '\n');
 
-    if (number == 1) return &a;
-    if (number == 2) return &b;
+    if (number < 1 || number > static_cast<int>(accounts.size())) {
+        cout << "Invalid account" << endl;
+        return -1;
+    }
 
-    cout << "Invalid account" << endl;
-    return nullptr;
+    return number - 1;
 }
 
 int main() {
-    // Two accounts, each created by the constructor
-    BankAccount account1("zerubabel", 5000);
-    BankAccount account2("liya", 3000);
+
+    vector<BankAccount> accounts;
+    accounts.push_back(BankAccount("zerubabel", 5000));
+    accounts.push_back(BankAccount("liya", 3000));
 
     int choice;
     int successfulTransactions = 0;
@@ -198,53 +205,58 @@ int main() {
         }
 
         if (choice == 1) {
-            cout << "\n" << account1.getOwner() << ": " << account1.getBalance() << " birr" << endl;
-            cout << account2.getOwner() << ": " << account2.getBalance() << " birr" << endl;
+            cout << endl;
+            for (size_t i = 0; i < accounts.size(); i++) {
+                cout << accounts[i].getOwner() << ": "
+                     << accounts[i].getBalance() << " birr" << endl;
+            }
         }
         else if (choice == 2) {
-            BankAccount *acc = chooseAccount(account1, account2);
-            if (acc != nullptr) {
+            int index = chooseAccount(accounts, "Deposit into which account?");
+            if (index != -1) {
                 double amount;
                 cout << "Deposit amount: ";
-                if (readAmount(amount) && acc->deposit(amount)) {
+                if (readAmount(amount) && accounts[index].deposit(amount)) {
                     cout << "Successful deposit!" << endl;
-                    cout << "New balance: " << acc->getBalance() << " birr" << endl;
+                    cout << "New balance: " << accounts[index].getBalance() << " birr" << endl;
                     successfulTransactions++;
                 }
             }
         }
         else if (choice == 3) {
-            BankAccount *acc = chooseAccount(account1, account2);
-            if (acc != nullptr) {
+            int index = chooseAccount(accounts, "Withdraw from which account?");
+            if (index != -1) {
                 double amount;
                 cout << "Withdrawal amount: ";
-                if (readAmount(amount) && acc->withdraw(amount)) {
+                if (readAmount(amount) && accounts[index].withdraw(amount)) {
                     cout << "Successful withdrawal!" << endl;
-                    cout << "New balance: " << acc->getBalance() << " birr" << endl;
+                    cout << "New balance: " << accounts[index].getBalance() << " birr" << endl;
                     successfulTransactions++;
                 }
             }
         }
         else if (choice == 4) {
-            cout << "Transfer FROM:" << endl;
-            BankAccount *from = chooseAccount(account1, account2);
-            if (from != nullptr) {
-                BankAccount *to = (from == &account1) ? &account2 : &account1;
-
-                double amount;
-                cout << "Transfer amount to " << to->getOwner() << ": ";
-                if (readAmount(amount) && from->transferTo(*to, amount)) {
-                    cout << "Successful transfer!" << endl;
-                    cout << from->getOwner() << " balance: " << from->getBalance() << " birr" << endl;
-                    cout << to->getOwner() << " balance: " << to->getBalance() << " birr" << endl;
-                    successfulTransactions++;
+            int from = chooseAccount(accounts, "Transfer FROM which account?");
+            if (from != -1) {
+                int to = chooseAccount(accounts, "Transfer TO which account?");
+                if (to != -1) {
+                    double amount;
+                    cout << "Transfer amount: ";
+                    if (readAmount(amount) && accounts[from].transferTo(accounts[to], amount)) {
+                        cout << "Successful transfer!" << endl;
+                        cout << accounts[from].getOwner() << " balance: "
+                             << accounts[from].getBalance() << " birr" << endl;
+                        cout << accounts[to].getOwner() << " balance: "
+                             << accounts[to].getBalance() << " birr" << endl;
+                        successfulTransactions++;
+                    }
                 }
             }
         }
         else if (choice == 5) {
-            BankAccount *acc = chooseAccount(account1, account2);
-            if (acc != nullptr) {
-                acc->showStats();
+            int index = chooseAccount(accounts, "Show history for which account?");
+            if (index != -1) {
+                accounts[index].showStats();
             }
         }
         else if (choice == 6) {
