@@ -1,5 +1,8 @@
 #include <iostream>
+#include <vector>
 using namespace std;
+
+
 
 enum class AccountType {
     SAVINGS,
@@ -16,6 +19,9 @@ enum class TransactionType {
 };
 
 int main() {
+
+    vector<int> balances = {5000, 7500, 10000};
+    balances.push_back(12000);
 
     AccountType myAccount = AccountType::SAVINGS;
 
@@ -43,6 +49,12 @@ int main() {
     else{
         cout << "payment sucessfull" << endl;
     }
+
+    for (int i = 0; i < balances.size(); ++i) {
+        cout << balances[i] << endl;
+    }
+
+    cout << "Total balances: " << balances.size() << endl;
     
     return 0;
 }
