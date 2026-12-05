@@ -136,10 +136,6 @@ inline const char* describe(TxResult result) {
     return "Unknown error";
 }
 
-// ---------------------------------------------------------------------------
-// Transaction: one immutable record. The amount is always positive; the type
-// says which way the money moved.
-// ---------------------------------------------------------------------------
 class Transaction {
 public:
     enum class Type { Deposit, Withdrawal, TransferIn, TransferOut };
@@ -169,15 +165,6 @@ private:
     Money amount_;
 };
 
-// ---------------------------------------------------------------------------
-// Statistics. Three different averages exist, and each is named for what it
-// covers:
-//   averageIn()   - mean of the money-in transactions only
-//   averageOut()  - mean of the money-out transactions only
-//   averageAll()  - mean of every transaction's amount, in and out combined
-// "In" means deposits + incoming transfers; "out" means withdrawals +
-// outgoing transfers. Averages are rounded half up to the nearest santim.
-// ---------------------------------------------------------------------------
 struct Statistics {
     std::size_t countIn = 0;
     std::size_t countOut = 0;
@@ -609,6 +596,6 @@ int main() {
 
     ConsoleUI ui(std::move(bank));
     ui.run();
-    
+
     return 0;
 }
