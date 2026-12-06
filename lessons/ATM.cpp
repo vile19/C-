@@ -382,17 +382,20 @@ public:
     explicit ConsoleUI(Bank bank) : bank_(std::move(bank)) {}
 
     void run() {
-        int choice = 0;
+        MenuChoice choice{};
         do {
             showMenu();
             const std::optional<int> input = readInt();
             if (inputClosed_) break;
-            choice = input.value_or(0);
+            choice = static_cast<MenuChoice>(input.value_or(0));
             dispatch(choice);
-        } while (choice != 6);
+        } while (choice != MenuChoice::Exit);
     }
 
 private:
+    enum class MenuChoice {
+        Balances = 1, Deposit, Withdrawal, Transfer, History, VectorDemo, Exit
+    };
 
     static std::string birr(Money value) { return value.toString() + " birr"; }
 
@@ -457,28 +460,30 @@ private:
                      "3. Withdrawal\n"
                      "4. Transfer between accounts\n"
                      "5. View transactions and statistics\n"
-                     "6. Exit\n"
+                     "6. Vector operations demo\n"
+                     "7. Exit\n"
                      "Enter choice: ";
     }
 
-    void dispatch(int choice) {
+    void dispatch(MenuChoice choice) {
         switch (choice) {
-            case 1: showBalances(); break;
-            case 2:
+            case MenuChoice::Balances: showBalances(); break;
+            case MenuChoice::Deposit:
                 singleAccountOperation(
                     "Deposit into which account?", "Deposit amount: ",
                     "Successful deposit!",
                     [this](std::size_t i, Money a) { return bank_.deposit(i, a); });
                 break;
-            case 3:
+            case MenuChoice::Withdrawal:
                 singleAccountOperation(
                     "Withdraw from which account?", "Withdrawal amount: ",
                     "Successful withdrawal!",
                     [this](std::size_t i, Money a) { return bank_.withdraw(i, a); });
                 break;
-            case 4: handleTransfer(); break;
-            case 5: handleHistory(); break;
-            case 6:
+            case MenuChoice::Transfer: handleTransfer(); break;
+            case MenuChoice::History: handleHistory(); break;
+            case MenuChoice::VectorDemo: runVectorDemo(); break;
+            case MenuChoice::Exit:
                 std::cout << "Thank you for banking with us\n"
                           << "Total successful transactions: "
                           << bank_.successfulTransactions() << "\n";
@@ -543,10 +548,13 @@ private:
         }
     }
 
+    static std::string countLabel(std::size_t count) {
+        return std::to_string(count) + (count == 1 ? " transaction" : " transactions");
+    }
+
     static std::string describeFlow(std::size_t count, Money total,
                                     const std::optional<Money>& average) {
-        std::string text = std::to_string(count) +
-                           (count == 1 ? " transaction" : " transactions");
+        std::string text = countLabel(count);
         if (average) text += ", total " + birr(total) + ", average " + birr(*average);
         return text;
     }
@@ -578,9 +586,49 @@ private:
                   << "\nNet total (in - out): "              << birr(stats->net())
                   << "\nLargest single transaction: "        << birr(stats->largest)
                   << "\nSmallest single transaction: "       << birr(stats->smallest)
-                  << "\nAverage over all " << stats->count()
-                  << " transactions (in and out combined): " << birr(stats->averageAll())
+                  << "\nAverage over all " << countLabel(stats->count())
+                  << " (in and out combined): " << birr(stats->averageAll())
                   << "\n";
+    }
+
+    // Loop + at(): bounds-checked access to every element.
+    static void printBalances(const std::vector<int>& balances) {
+        for (std::size_t i = 0; i < balances.size(); ++i) {
+            std::cout << "   Balance " << i + 1 << ": "
+                      << birr(Money::fromBirr(balances.at(i))) << "\n";
+        }
+    }
+
+    static void runVectorDemo() {
+        std::cout << "\nVector operations demo\n";
+
+        // 1. Create an empty vector<int> called balances.
+        std::vector<int> balances;
+        std::cout << "1. Created an empty vector<int> called balances\n";
+
+        // 2. Add three balances using push_back().
+        balances.push_back(5000);
+        balances.push_back(7500);
+        balances.push_back(10000);
+        std::cout << "2. Added " << balances.size() << " balances using push_back()\n";
+
+        // 3. Check whether the vector is empty.
+        std::cout << "3. Is the vector empty? " << (balances.empty() ? "Yes" : "No") << "\n";
+
+        // 4. Display all balances using a loop and at().
+        std::cout << "4. All balances:\n";
+        printBalances(balances);
+
+        // 5. Remove the last balance using pop_back().
+        balances.pop_back();
+        std::cout << "5. Removed the last balance using pop_back()\n";
+
+        // 6. Display the remaining balances.
+        std::cout << "6. Remaining balances:\n";
+        printBalances(balances);
+
+        // 7. Display the final vector size.
+        std::cout << "7. Final vector size: " << balances.size() << "\n";
     }
 
     Bank bank_;
