@@ -11,6 +11,9 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+#include <map>
+#include <numeric>
+#include <unordered_map>
 
 inline std::string trim(const std::string& text) {
     const char* whitespace = " \t\r\n";
@@ -172,6 +175,8 @@ struct Statistics {
     Money totalOut;
     Money largest;     // largest single transaction, either direction
     Money smallest;    // smallest single transaction, either direction
+    std::map<std::string, Money> totalsByType;
+    std::unordered_map<std::string, std::size_t> countsByType;
 
     std::size_t count() const { return countIn + countOut; }
     Money net() const { return totalIn - totalOut; }
@@ -207,12 +212,24 @@ public:
         if (entries_.empty()) return std::nullopt;
 
         Statistics stats;
-        stats.largest = stats.smallest = entries_.front().amount();
+        auto it = entries_.cbegin();
+        stats.largest = stats.smallest = it->amount();
 
-        for (const Transaction& t : entries_) {
-            const Money amount = t.amount();
-            if (t.isMoneyIn()) { stats.totalIn += amount;  ++stats.countIn;  }
-            else               { stats.totalOut += amount; ++stats.countOut; }
+        for (; it != entries_.cend(); ++it) {
+            const Transaction& transaction = *it;
+            const Money amount = transaction.amount();
+
+            if (transaction.isMoneyIn()) {
+                stats.totalIn += amount;
+                ++stats.countIn;
+            } else {
+                stats.totalOut += amount;
+                ++stats.countOut;
+            }
+
+            const std::string type = transaction.label();
+            stats.totalsByType[type] += amount;
+            ++stats.countsByType[type];
             stats.largest = std::max(stats.largest, amount);
             stats.smallest = std::min(stats.smallest, amount);
         }
@@ -579,6 +596,13 @@ private:
                       << (t.isMoneyIn() ? '+' : '-') << birr(t.amount()) << "\n";
         }
 
+        std::cout << "\nTotals by transaction type:\n";
+        for (auto it = stats->totalsByType.cbegin(); it != stats->totalsByType.cend(); ++it) {
+            std::cout << "  " << it->first << ": "
+                      << stats->countsByType.at(it->first) << " transaction(s), total "
+                      << birr(it->second) << "\n";
+        }
+
         std::cout << "\nMoney in  (deposits + transfers in):      "
                   << describeFlow(stats->countIn, stats->totalIn, stats->averageIn())
                   << "\nMoney out (withdrawals + transfers out):  "
@@ -591,45 +615,56 @@ private:
                   << "\n";
     }
 
-    // Loop + at(): bounds-checked access to every element.
+    // Const iterators print balances without copying the vector.
     static void printBalances(const std::vector<int>& balances) {
-        for (std::size_t i = 0; i < balances.size(); ++i) {
-            std::cout << "   Balance " << i + 1 << ": "
-                      << birr(Money::fromBirr(balances.at(i))) << "\n";
+        std::size_t number = 1;
+        for (auto it = balances.cbegin(); it != balances.cend(); ++it) {
+            std::cout << "   Balance " << number++ << ": "
+                      << birr(Money::fromBirr(*it)) << " birr" << std::endl;
         }
     }
 
     static void runVectorDemo() {
-        std::cout << "\nVector operations demo\n";
+        std::cout << "Vector algorithms demo" << std::endl;
 
-        // 1. Create an empty vector<int> called balances.
-        std::vector<int> balances;
-        std::cout << "1. Created an empty vector<int> called balances\n";
-
-        // 2. Add three balances using push_back().
-        balances.push_back(5000);
-        balances.push_back(7500);
-        balances.push_back(10000);
-        std::cout << "2. Added " << balances.size() << " balances using push_back()\n";
-
-        // 3. Check whether the vector is empty.
-        std::cout << "3. Is the vector empty? " << (balances.empty() ? "Yes" : "No") << "\n";
-
-        // 4. Display all balances using a loop and at().
-        std::cout << "4. All balances:\n";
-        printBalances(balances);
-
-        // 5. Remove the last balance using pop_back().
+        std::vector<int> balances{5000, 7500, 10000, 12500, 20000};
         balances.pop_back();
-        std::cout << "5. Removed the last balance using pop_back()\n";
+        balances.push_back(15000);
 
-        // 6. Display the remaining balances.
-        std::cout << "6. Remaining balances:\n";
+        std::sort(balances.begin(), balances.end(),
+                  [](int left, int right) { return left < right; });
+
+        std::cout << "Balances sorted with std::sort: " << std::endl;
         printBalances(balances);
 
-        // 7. Display the final vector size.
-        std::cout << "7. Final vector size: " << balances.size() << "\n";
+        const auto isAtLeastTenThousand = [](int balance) {
+            return balance >= 10000;
+        };
+        const auto firstLarge = std::find_if(
+            balances.cbegin(), balances.cend(), isAtLeastTenThousand);
+        if (firstLarge != balances.cend()) {
+            std::cout << "First balance at least 10000: "
+                      << birr(Money::fromBirr(*firstLarge)) << " birr" << std::endl;
+        }
+
+        const auto largeCount = std::count_if(
+            balances.cbegin(), balances.cend(), isAtLeastTenThousand);
+        const auto largest = std::max_element(
+            balances.cbegin(), balances.cend(),
+            [](int left, int right) { return left < right; });
+        const long long total = std::accumulate(
+            balances.cbegin(), balances.cend(), 0LL,
+            [](long long sum, int balance) { return sum + balance; });
+
+        std::cout << "Balances of at least 10000: " << largeCount << std::endl;
+        std::cout << "Largest balance: "
+                  << birr(Money::fromBirr(*largest)) << std::endl;
+        std::cout << "Total balance: "
+                  << birr(Money::fromBirr(total)) << std::endl;
+        std::cout << "Average balance: "
+                  << static_cast<double>(total) / static_cast<double>(balances.size()) << " birr" << std::endl;
     }
+
 
     Bank bank_;
     bool inputClosed_ = false;
